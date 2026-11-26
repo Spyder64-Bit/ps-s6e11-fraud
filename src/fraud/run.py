@@ -36,6 +36,10 @@ EXPERIMENTS = {
     "lgb_f": (models.lightgbm, {"learning_rate": 0.02}, False, F),
     "xgb_f": (models.xgboost, {"learning_rate": 0.02}, False, F),
     "cat_f": (models.catboost, {"learning_rate": 0.05}, False, F),
+    "lr_f": (models.logistic, {}, False, F),
+    "mlp_f": (models.realmlp, {}, False, F),
+    "mlp_raw": (models.realmlp, {}, False, []),
+    "mlp_f_e32": (models.realmlp, {"n_epochs": 32}, False, F),
     "xgb_base": (models.xgboost, {}, False, []),
     "cat_base": (models.catboost, {}, False, []),
 }

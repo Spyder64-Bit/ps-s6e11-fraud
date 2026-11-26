@@ -1,3 +1,4 @@
 date,submission,description,oof_auc,public_auc
 2026-11-26,lgb_base,"LightGBM, raw features",0.94680,0.94701
 2026-11-26,blend_v1,"LGB+XGB+CatBoost, digit split + target encoding",0.94982,0.95049
+2026-11-26,blend_v2,"LGB+XGB+CatBoost+RealMLP x3+spline LR, CV-tuned weights",0.95006,0.95069
