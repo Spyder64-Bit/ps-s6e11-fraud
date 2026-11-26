@@ -1,2 +1,0 @@
-/home/spyder/Progetti/ps-s6e11-fraud/.venv/lib/python3.14/site-packages/sklearn/preprocessing/_target_encoder.py:342: FutureWarning: `TargetEncoder.shuffle` and `TargetEncoder.random_state` are deprecated in version 1.9 and will be removed in version 1.11. Pass a cross-validation generator as `cv` argument to specify the shuffling behaviour instead.
-  warnings.warn(
