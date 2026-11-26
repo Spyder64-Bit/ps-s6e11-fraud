@@ -1,0 +1,188 @@
+"""Feature steps, applied inside each CV fold.
+
+The competition data was synthesised from the original dataset, and almost
+every numeric value in it is copied from the original's set of values. So a
+value such as ``velocity_score == 33.4`` behaves like a *category* with its
+own fraud history, which a tree splitting on thresholds cannot see directly.
+The steps below expose that history:
+
+* ``orig_te``: fraud rate of each value in the **original** data (smoothed),
+  plus how often it occurs there. Uses only the original's labels, which are
+  a separate dataset, so it cannot leak competition labels.
+* ``freq``: how often each value occurs across train + test + original.
+  Label-free.
+* ``digits``: split each decimal number into its integer part and its last
+  two decimal digits. The synthetic generator left fingerprints in the
+  decimals (e.g. amounts ending in .03 or .49 are fraud more often), which a
+  threshold split on the whole number cannot isolate. Label-free; the parts
+  are then target-encoded by ``te``.
+* ``te``: target encoding of each numeric value on the **competition**
+  training fold, via scikit-learn's ``TargetEncoder``. Its ``fit_transform``
+  cross-fits internally, so no training row ever sees its own label; the
+  validation and test folds are encoded with statistics from the training
+  fold only.
+
+A step is a callable ``(X_tr, y_tr, X_va, X_te) -> (X_tr, X_va, X_te)``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pandas as pd
+from sklearn.preprocessing import TargetEncoder
+
+from fraud.data import BOOLEAN, CATEGORICAL
+
+NUMERIC = [
+    "amount_usd",
+    "hours_since_last_txn",
+    "txn_count_last_24h",
+    "distance_from_home_km",
+    "card_age_months",
+    "customer_age",
+    "account_balance_usd",
+    "cvv_retry_count",
+    "velocity_score",
+    "time_of_day_hour",
+    "day_of_week",
+    "merchant_risk_score",
+    "prior_disputes",
+]
+# Numeric columns with enough distinct values that "value as category" adds
+# information beyond what threshold splits already capture.
+HIGH_CARD = [
+    "amount_usd",
+    "hours_since_last_txn",
+    "distance_from_home_km",
+    "account_balance_usd",
+    "velocity_score",
+    "merchant_risk_score",
+]
+
+DECIMAL = [
+    "amount_usd",
+    "hours_since_last_txn",
+    "distance_from_home_km",
+    "account_balance_usd",
+    "velocity_score",
+    "merchant_risk_score",
+]
+
+Step = Callable[[pd.DataFrame, pd.Series, pd.DataFrame, pd.DataFrame], tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]]
+
+
+def _key(s: pd.Series) -> pd.Series:
+    """A hashable, exact representation of each value (categoricals as strings)."""
+    return s.astype(str) if isinstance(s.dtype, pd.CategoricalDtype) else s
+
+
+def orig_te(X_orig: pd.DataFrame, y_orig: pd.Series, cols: list[str] | None = None, smoothing: float = 20.0) -> Step:
+    cols = cols or NUMERIC + CATEGORICAL + BOOLEAN
+    prior = float(y_orig.mean())
+    tables = {}
+    for c in cols:
+        g = pd.DataFrame({"k": _key(X_orig[c]).to_numpy(), "y": y_orig.to_numpy()}).groupby("k")["y"]
+        stats = g.agg(["sum", "size"])
+        tables[c] = ((stats["sum"] + prior * smoothing) / (stats["size"] + smoothing), stats["size"])
+
+    def add(X: pd.DataFrame) -> pd.DataFrame:
+        new = {}
+        for c, (rate, count) in tables.items():
+            k = _key(X[c])
+            new[f"{c}__orig_rate"] = k.map(rate).astype(float).fillna(prior).to_numpy()
+            new[f"{c}__orig_n"] = k.map(count).astype(float).fillna(0).to_numpy()
+        return pd.concat([X, pd.DataFrame(new, index=X.index)], axis=1)
+
+    return lambda X_tr, y_tr, X_va, X_te: (add(X_tr), add(X_va), add(X_te))
+
+
+def freq(frames: list[pd.DataFrame], cols: list[str] | None = None) -> Step:
+    cols = cols or HIGH_CARD
+    counts = {c: pd.concat([_key(f[c]) for f in frames]).value_counts() for c in cols}
+
+    def add(X: pd.DataFrame) -> pd.DataFrame:
+        new = {f"{c}__freq": _key(X[c]).map(counts[c]).astype(float).fillna(0).to_numpy() for c in cols}
+        return pd.concat([X, pd.DataFrame(new, index=X.index)], axis=1)
+
+    return lambda X_tr, y_tr, X_va, X_te: (add(X_tr), add(X_va), add(X_te))
+
+
+def split_digits(X: pd.DataFrame, cols: list[str] | None = None) -> pd.DataFrame:
+    cols = cols or DECIMAL
+    new = {}
+    for c in cols:
+        cents = (X[c] * 100).round().astype("int64")
+        new[f"{c}__int"] = cents // 100
+        new[f"{c}__dec"] = cents % 100
+    return pd.concat([X, pd.DataFrame(new, index=X.index)], axis=1)
+
+
+def digits(cols: list[str] | None = None) -> Step:
+    return lambda X_tr, y_tr, X_va, X_te: tuple(split_digits(X, cols) for X in (X_tr, X_va, X_te))
+
+
+DIGIT_TE = HIGH_CARD + [f"{c}__{p}" for c in DECIMAL for p in ("int", "dec")]
+ALL_TE = list(dict.fromkeys(NUMERIC + DIGIT_TE))
+
+
+PAIR_BASE = [
+    "auth_method",
+    "cvv_retry_count",
+    "channel",
+    "merchant_category",
+    "device_type",
+    "card_type",
+    "prior_disputes",
+    "txn_count_last_24h",
+]
+
+
+def pairs(base: list[str] | None = None) -> Step:
+    """Add one combined column per pair of low-cardinality features (to be target-encoded)."""
+    from itertools import combinations
+
+    base = base or PAIR_BASE
+    combos = list(combinations(base, 2))
+
+    def add(X: pd.DataFrame) -> pd.DataFrame:
+        new = {f"{a}*{b}": X[a].astype(str) + "|" + X[b].astype(str) for a, b in combos}
+        return pd.concat([X, pd.DataFrame(new, index=X.index)], axis=1)
+
+    def step(X_tr, y_tr, X_va, X_te):
+        return add(X_tr), add(X_va), add(X_te)
+
+    step.columns = [f"{a}*{b}" for a, b in combos]
+    return step
+
+
+def drop(cols: list[str]) -> Step:
+    """Remove helper columns once they have been encoded."""
+    return lambda X_tr, y_tr, X_va, X_te: tuple(X.drop(columns=cols) for X in (X_tr, X_va, X_te))
+
+
+def te(cols: list[str] | None = None, seed: int = 42) -> Step:
+    """Target-encode ``cols`` as categories. Columns missing from the frame are skipped."""
+
+    def step(X_tr, y_tr, X_va, X_te):
+        cols_ = [c for c in (cols or HIGH_CARD) if c in X_tr.columns]
+        enc = TargetEncoder(target_type="binary", cv=5, shuffle=True, random_state=seed)
+        as_str = lambda X: X[cols_].astype(str)  # noqa: E731 - values as categories
+        names = [f"{c}__te" for c in cols_]
+        tr = pd.DataFrame(enc.fit_transform(as_str(X_tr), y_tr), columns=names, index=X_tr.index)
+        va = pd.DataFrame(enc.transform(as_str(X_va)), columns=names, index=X_va.index)
+        tt = pd.DataFrame(enc.transform(as_str(X_te)), columns=names, index=X_te.index)
+        return pd.concat([X_tr, tr], axis=1), pd.concat([X_va, va], axis=1), pd.concat([X_te, tt], axis=1)
+
+    return step
+
+
+def with_steps(fit_predict, steps: list[Step]):
+    """Wrap a model's ``fit_predict`` so the feature steps run first, inside the fold."""
+
+    def wrapped(X_tr, y_tr, X_va, y_va, X_te):
+        for step in steps:
+            X_tr, X_va, X_te = step(X_tr, y_tr, X_va, X_te)
+        return fit_predict(X_tr, y_tr, X_va, y_va, X_te)
+
+    return wrapped
