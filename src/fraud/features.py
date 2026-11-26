@@ -108,22 +108,40 @@ def freq(frames: list[pd.DataFrame], cols: list[str] | None = None) -> Step:
     return lambda X_tr, y_tr, X_va, X_te: (add(X_tr), add(X_va), add(X_te))
 
 
-def split_digits(X: pd.DataFrame, cols: list[str] | None = None) -> pd.DataFrame:
+def split_digits(X: pd.DataFrame, cols: list[str] | None = None, fine: bool = False) -> pd.DataFrame:
+    """Integer part and the two decimal digits (``__dec``); with ``fine`` also each digit alone."""
     cols = cols or DECIMAL
     new = {}
     for c in cols:
         cents = (X[c] * 100).round().astype("int64")
         new[f"{c}__int"] = cents // 100
         new[f"{c}__dec"] = cents % 100
+        if fine:
+            new[f"{c}__d1"] = (cents // 10) % 10
+            new[f"{c}__d2"] = cents % 10
     return pd.concat([X, pd.DataFrame(new, index=X.index)], axis=1)
 
 
-def digits(cols: list[str] | None = None) -> Step:
-    return lambda X_tr, y_tr, X_va, X_te: tuple(split_digits(X, cols) for X in (X_tr, X_va, X_te))
+def digits(cols: list[str] | None = None, fine: bool = False) -> Step:
+    return lambda X_tr, y_tr, X_va, X_te: tuple(split_digits(X, cols, fine) for X in (X_tr, X_va, X_te))
 
 
 DIGIT_TE = HIGH_CARD + [f"{c}__{p}" for c in DECIMAL for p in ("int", "dec")]
 ALL_TE = list(dict.fromkeys(NUMERIC + DIGIT_TE))
+FINE_TE = ALL_TE + [f"{c}__{p}" for c in DECIMAL for p in ("d1", "d2")]
+
+
+def digit_freq(frames: list[pd.DataFrame], cols: list[str] | None = None) -> Step:
+    """How often each value and each digit part occurs across train + test + original (label-free)."""
+    cols = cols or ALL_TE
+    split = [split_digits(f) for f in frames]
+    counts = {c: pd.concat([f[c] for f in split]).value_counts() for c in cols}
+
+    def add(X: pd.DataFrame) -> pd.DataFrame:
+        new = {f"{c}__n": X[c].map(counts[c]).astype(float).fillna(0).to_numpy() for c in cols}
+        return pd.concat([X, pd.DataFrame(new, index=X.index)], axis=1)
+
+    return lambda X_tr, y_tr, X_va, X_te: (add(X_tr), add(X_va), add(X_te))
 
 
 PAIR_BASE = [

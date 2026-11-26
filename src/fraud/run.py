@@ -16,6 +16,7 @@ from fraud.data import load
 
 FAST = {"learning_rate": 0.08}  # quicker runs for comparing feature ideas
 F = ["digits", "all_te"]  # the feature set that won the comparisons (see reports/experiments.csv)
+F2 = F + ["digit_freq"]  # + value counts: better in 4 of 5 folds (lgb_fast_freq2)
 
 # name -> (model factory, factory kwargs, use original rows?, feature steps)
 EXPERIMENTS = {
@@ -36,7 +37,19 @@ EXPERIMENTS = {
     "lgb_f": (models.lightgbm, {"learning_rate": 0.02}, False, F),
     "xgb_f": (models.xgboost, {"learning_rate": 0.02}, False, F),
     "cat_f": (models.catboost, {"learning_rate": 0.05}, False, F),
+    "lgb_fast_freq2": (models.lightgbm, FAST, False, F + ["digit_freq"]),
+    "lgb_fast_fine": (models.lightgbm, FAST, False, ["digits_fine", "fine_te"]),
+    "lgb_fast_fine_freq2": (models.lightgbm, FAST, False, ["digits_fine", "fine_te", "digit_freq"]),
+    "mlp_f_e32_s1": (models.realmlp, {"n_epochs": 32, "random_state": 1}, False, F),
+    "mlp_f_e32_s2": (models.realmlp, {"n_epochs": 32, "random_state": 2}, False, F),
     "lr_f": (models.logistic, {}, False, F),
+    "lgb_f2": (models.lightgbm, {"learning_rate": 0.02}, False, F2),
+    "xgb_f2": (models.xgboost, {"learning_rate": 0.02}, False, F2),
+    "cat_f2": (models.catboost, {"learning_rate": 0.05}, False, F2),
+    "lr_f2": (models.logistic, {}, False, F2),
+    "mlp_f2_s0": (models.realmlp, {"n_epochs": 32}, False, F2),
+    "mlp_f2_s1": (models.realmlp, {"n_epochs": 32, "random_state": 1}, False, F2),
+    "mlp_f2_s2": (models.realmlp, {"n_epochs": 32, "random_state": 2}, False, F2),
     "mlp_f": (models.realmlp, {}, False, F),
     "mlp_raw": (models.realmlp, {}, False, []),
     "mlp_f_e32": (models.realmlp, {"n_epochs": 32}, False, F),
@@ -53,6 +66,9 @@ def build_steps(names, X, X_test, X_orig, y_orig):
         "digits": lambda: features.digits(),
         "digit_te": lambda: features.te(features.DIGIT_TE),
         "all_te": lambda: features.te(features.ALL_TE),
+        "digits_fine": lambda: features.digits(fine=True),
+        "fine_te": lambda: features.te(features.FINE_TE),
+        "digit_freq": lambda: features.digit_freq([X, X_test, X_orig]),
         "pairs": lambda: features.pairs(),
         "pair_te": lambda: features.te(features.pairs().columns),
         "drop_pairs": lambda: features.drop(features.pairs().columns),
