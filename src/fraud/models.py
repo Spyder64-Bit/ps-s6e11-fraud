@@ -175,3 +175,28 @@ def logistic(**params):
         return model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
 
     return fit_predict, base
+
+
+def tabm(**params):
+    """TabM (Gorishniy et al., 2025) via pytabkit: an efficient ensemble of MLPs
+    that share most weights. A second, differently built neural network for the blend."""
+    import torch
+    from pytabkit import TabM_D_Classifier
+
+    base = dict(
+        device="cuda" if torch.cuda.is_available() else "cpu",
+        random_state=SEED,
+        batch_size=1024,
+        n_epochs=20,
+        patience=4,
+        val_metric_name="1-auc_ovr",
+        verbosity=0,
+    )
+    base.update(params)
+
+    def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
+        model = TabM_D_Classifier(**base)
+        model.fit(X_tr, y_tr.to_numpy(), X_val=X_va, y_val=y_va.to_numpy())
+        return model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
+
+    return fit_predict, base

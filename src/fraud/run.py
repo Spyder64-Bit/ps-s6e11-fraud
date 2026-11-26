@@ -47,6 +47,7 @@ EXPERIMENTS = {
     "xgb_f2": (models.xgboost, {"learning_rate": 0.02}, False, F2),
     "cat_f2": (models.catboost, {"learning_rate": 0.05}, False, F2),
     "lr_f2": (models.logistic, {}, False, F2),
+    "tabm_f2": (models.tabm, {}, False, F2),
     "mlp_f2_s0": (models.realmlp, {"n_epochs": 32}, False, F2),
     "mlp_f2_s1": (models.realmlp, {"n_epochs": 32, "random_state": 1}, False, F2),
     "mlp_f2_s2": (models.realmlp, {"n_epochs": 32, "random_state": 2}, False, F2),
