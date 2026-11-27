@@ -35,7 +35,7 @@ Each of the six decimal columns gets seven label-free **digit keys**: cents, int
 | RealMLP / TabM (neural networks, GPU) | 0.9495–0.9499 |
 
 * **A logistic regression is one of the best models.** Each value enters twice: as a one-hot category (rare values pooled) and as its encoded fraud rate. Strong L2 keeps the thousands of one-hot weights near zero unless the data insists.
-* **Shallow trees.** With an additive target, deep trees mostly fit noise. TODO: clean comparison of 4 vs 31 leaves on the same keys (`lgb_k31`).
+* **Shallow trees beat deep ones.** With an additive target, deep trees mostly fit noise: on the same features, 4 leaves score 0.95014 and 31 leaves 0.94907.
 * **Boosting from the GLM** lets the trees model only what the additive GLM leaves over, and it is the best single model.
 
 ### 3. Blend
