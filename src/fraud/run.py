@@ -76,6 +76,7 @@ EXPERIMENTS = {
     "cat_k3": (models.catboost, {"depth": 3, "learning_rate": 0.06}, False, K_TREE),
     "mlp_k": (models.realmlp, {"n_epochs": 32}, False, K_TREE),
     "tabm_k": (models.tabm, {}, False, K_TREE),
+    "tabm_k_s1": (models.tabm, {"random_state": 1}, False, K_TREE),
     "cat_base": (models.catboost, {}, False, []),
 }
 
