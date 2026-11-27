@@ -230,9 +230,10 @@ def _sigmoid(z):
     return 1 / (1 + np.exp(-z))
 
 
-def glm_boost(tree_drop: list[str] | None = None, glm: dict | None = None, **params):
-    """Shallow LightGBM that starts from the key GLM's margin instead of from zero,
-    so the trees only model what the additive GLM leaves over.
+def glm_boost(tree: str = "lgb", tree_drop: list[str] | None = None, glm: dict | None = None, **params):
+    """A shallow tree ensemble (``tree``: lgb, xgb or cat) that starts from the key
+    GLM's margin instead of from zero, so the trees only model what the additive
+    GLM leaves over.
 
     The GLM is fitted on the training fold and its margin there is in-sample.
     With strong L2 the optimism is small, and the validation fold, which neither
@@ -240,27 +241,49 @@ def glm_boost(tree_drop: list[str] | None = None, glm: dict | None = None, **par
     columns the trees do not get.
     """
     glm_base = {**GLM, **(glm or {})}
-    _, base = lightgbm(**params)
-    base = {**base, "glm": glm_base}
+    _, base = {"lgb": lightgbm, "xgb": xgboost, "cat": catboost}[tree](**params)
+    base = {**base, "tree": tree, "glm": glm_base}
+    p = {k: v for k, v in base.items() if k not in ("tree", "glm")}
 
-    def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
-        margin = _fit_key_glm(X_tr, y_tr, glm_base)
-        m_tr, m_va, m_te = margin(X_tr), margin(X_va), margin(X_te)
-        cut = lambda X: X.drop(columns=[c for c in (tree_drop or []) if c in X.columns])  # noqa: E731
-        p = {k: v for k, v in base.items() if k != "glm"}
+    def fit_lgb(X_tr, y_tr, m_tr, X_va, y_va, m_va):
         model = lgb.LGBMClassifier(**p)
         model.fit(
-            cut(X_tr),
+            X_tr,
             y_tr,
             init_score=m_tr,
-            eval_X=(cut(X_va),),
+            eval_X=(X_va,),
             eval_y=(y_va,),
             eval_init_score=[m_va],
             eval_metric="auc",
             callbacks=[lgb.early_stopping(200, verbose=False)],
         )
-        raw = lambda X, m: _sigmoid(model.predict(cut(X), raw_score=True) + m)  # noqa: E731
-        return raw(X_va, m_va), raw(X_te, m_te)
+        return lambda X, m: model.predict(X, raw_score=True) + m
+
+    def fit_xgb(X_tr, y_tr, m_tr, X_va, y_va, m_va):
+        model = xgb.XGBClassifier(**p)
+        model.fit(X_tr, y_tr, base_margin=m_tr, eval_set=[(X_va, y_va)], base_margin_eval_set=[m_va], verbose=False)
+        return lambda X, m: model.predict(X, output_margin=True, base_margin=m)
+
+    def fit_cat(X_tr, y_tr, m_tr, X_va, y_va, m_va):
+        cats = [c for c in CATEGORICAL if c in X_tr.columns]
+        prep = lambda X: X.assign(**{c: X[c].astype(str) for c in cats})  # noqa: E731
+        model = cb.CatBoostClassifier(**p, cat_features=cats)
+        model.fit(
+            cb.Pool(prep(X_tr), y_tr, cat_features=cats, baseline=m_tr),
+            eval_set=cb.Pool(prep(X_va), y_va, cat_features=cats, baseline=m_va),
+            use_best_model=True,
+        )
+        # Predicting on a pool without baseline gives the trees' part only; add the GLM's.
+        return lambda X, m: model.predict(cb.Pool(prep(X), cat_features=cats), prediction_type="RawFormulaVal") + m
+
+    fit = {"lgb": fit_lgb, "xgb": fit_xgb, "cat": fit_cat}[tree]
+
+    def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
+        margin = _fit_key_glm(X_tr, y_tr, glm_base)
+        m_tr, m_va, m_te = margin(X_tr), margin(X_va), margin(X_te)
+        cut = lambda X: X.drop(columns=[c for c in (tree_drop or []) if c in X.columns])  # noqa: E731
+        raw = fit(cut(X_tr), y_tr, m_tr, cut(X_va), y_va, m_va)
+        return _sigmoid(raw(cut(X_va), m_va)), _sigmoid(raw(cut(X_te), m_te))
 
     return fit_predict, base
 

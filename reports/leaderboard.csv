@@ -4,3 +4,4 @@ date,submission,description,oof_auc,public_auc
 2026-11-26,blend_v2,"LGB+XGB+CatBoost+RealMLP x3+spline LR, CV-tuned weights",0.95006,0.95069
 2026-11-26,blend_v3,"F2 features (+digit counts); LGB+XGB+Cat+LR+RealMLP x3 seeds+TabM",0.95042,0.95082
 2026-11-27,blend_v4,"Digit keys: key GLM, GLM-boosted shallow LGB, shallow XGB/Cat, TabM + F2 nets",0.95079,0.95129
+2026-11-27,blend_v5,"Equal-weight rank average of 13 models incl. GLM-boosted LGB/XGB/Cat",0.95084,0.95130

@@ -20,6 +20,7 @@ F2 = F + ["digit_freq"]  # + value counts: better in 4 of 5 folds (lgb_fast_freq
 
 K_GLM = ["keys", "key_te"]
 K_TREE = K_GLM + ["drop_keys"]  # keep raw values, their encodings, cents and encoded keys
+RAW_KEYS = [k for k in features.KEYS if not k.endswith("__cent")]  # GLM-only inputs
 SHALLOW = {"num_leaves": 4, "min_child_samples": 100, "colsample_bytree": 0.5, "learning_rate": 0.03}
 
 # name -> (model factory, factory kwargs, use original rows?, feature steps)
@@ -66,6 +67,7 @@ EXPERIMENTS = {
     # with the raw values. Shallow trees: the target is close to additive.
     "glm_k": (models.key_glm, {}, False, K_GLM),
     "lgb_k4": (models.lightgbm, SHALLOW, False, K_TREE),
+    "lgb_k31": (models.lightgbm, {"learning_rate": 0.03}, False, K_TREE),  # ablation: default 31 leaves
     "glmb_k4": (
         models.glm_boost,
         {**SHALLOW, "tree_drop": [k for k in features.KEYS if not k.endswith("__cent")]},
@@ -75,6 +77,18 @@ EXPERIMENTS = {
     "glmb_k4_slow": (
         models.glm_boost,
         {**SHALLOW, "learning_rate": 0.015, "tree_drop": [k for k in features.KEYS if not k.endswith("__cent")]},
+        False,
+        K_GLM,
+    ),
+    "glmb_xgb2": (
+        models.glm_boost,
+        {"tree": "xgb", "max_depth": 2, "colsample_bytree": 0.5, "min_child_weight": 20, "tree_drop": RAW_KEYS},
+        False,
+        K_GLM,
+    ),
+    "glmb_cat3": (
+        models.glm_boost,
+        {"tree": "cat", "depth": 3, "learning_rate": 0.06, "tree_drop": RAW_KEYS},
         False,
         K_GLM,
     ),
