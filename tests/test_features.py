@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 from fraud.blend import fit_weights, to_rank
-from fraud.features import digits, orig_te, split_digits, te, with_steps
+from fraud.features import digits, orig_te, split_digits, split_keys, te, with_steps
 
 
 def test_split_digits_exact_on_float_noise():
@@ -10,6 +10,17 @@ def test_split_digits_exact_on_float_noise():
     out = split_digits(X, ["amount_usd"])
     assert out["amount_usd__int"].tolist() == [61, 24, 6, 0]
     assert out["amount_usd__dec"].tolist() == [16, 3, 0, 29]  # 0.29 * 100 = 28.999... in floating point
+
+
+def test_split_keys_digit_views():
+    out = split_keys(pd.DataFrame({"a": [1234.56, 0.29, 7.0, 52.05]}), ["a"])
+    assert out["a__cent"].tolist() == [56, 29, 0, 5]
+    assert out["a__integer"].tolist() == [1234, 0, 7, 52]
+    assert out["a__tens"].tolist() == [123, 0, 0, 5]
+    assert out["a__tenths"].tolist() == [12345, 2, 70, 520]
+    assert out["a__leading1"].tolist() == [1, 0, 7, 5]
+    assert out["a__leading2"].tolist() == [12, 0, 7, 52]
+    assert out["a__length"].tolist() == [4, 1, 1, 2]
 
 
 def test_target_encoding_never_uses_validation_labels():

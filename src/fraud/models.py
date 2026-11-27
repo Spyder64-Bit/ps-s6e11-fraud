@@ -177,6 +177,94 @@ def logistic(**params):
     return fit_predict, base
 
 
+def _fit_key_glm(X_tr, y_tr, base):
+    """Fit the key GLM; return a function giving its margin (log-odds) for any frame."""
+    import pandas as pd
+    from scipy import sparse
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+    te_cols = [c for c in X_tr.columns if c.endswith("__te")]
+    key_cols = [c for c in X_tr.columns if c not in te_cols]
+    onehot = OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=base["min_frequency"])
+    scaler = StandardScaler()
+
+    def logit(X):
+        p = np.clip(X[te_cols].to_numpy(dtype=float), 1e-5, 1 - 1e-5)
+        return np.log(p) - np.log1p(-p)
+
+    def keys(X):
+        return pd.DataFrame({c: X[c].astype(str) for c in key_cols}, index=X.index)
+
+    A_tr = sparse.hstack([onehot.fit_transform(keys(X_tr)), scaler.fit_transform(logit(X_tr))], format="csr")
+    model = LogisticRegression(C=base["C"], max_iter=base["max_iter"], tol=base["tol"])
+    model.fit(A_tr, y_tr)
+
+    def margin(X):
+        A = sparse.hstack([onehot.transform(keys(X)), scaler.transform(logit(X))], format="csr")
+        return model.decision_function(A)
+
+    return margin
+
+
+GLM = dict(C=0.01, min_frequency=5, max_iter=1000, tol=1e-6)
+
+
+def key_glm(**params):
+    """Logistic regression on "keys": every raw value and digit key enters twice,
+    as a one-hot category (values seen fewer than ``min_frequency`` times pooled)
+    and as the standardised logit of its target encoding (the ``__te`` columns,
+    made by a feature step inside the fold). Strong L2 (small C) keeps the
+    thousands of one-hot weights close to zero unless the data insists.
+    """
+    base = {**GLM, **params}
+
+    def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
+        margin = _fit_key_glm(X_tr, y_tr, base)
+        return _sigmoid(margin(X_va)), _sigmoid(margin(X_te))
+
+    return fit_predict, base
+
+
+def _sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+
+def glm_boost(tree_drop: list[str] | None = None, glm: dict | None = None, **params):
+    """Shallow LightGBM that starts from the key GLM's margin instead of from zero,
+    so the trees only model what the additive GLM leaves over.
+
+    The GLM is fitted on the training fold and its margin there is in-sample.
+    With strong L2 the optimism is small, and the validation fold, which neither
+    model saw, measures whatever is left of it. ``tree_drop`` lists GLM-only
+    columns the trees do not get.
+    """
+    glm_base = {**GLM, **(glm or {})}
+    _, base = lightgbm(**params)
+    base = {**base, "glm": glm_base}
+
+    def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
+        margin = _fit_key_glm(X_tr, y_tr, glm_base)
+        m_tr, m_va, m_te = margin(X_tr), margin(X_va), margin(X_te)
+        cut = lambda X: X.drop(columns=[c for c in (tree_drop or []) if c in X.columns])  # noqa: E731
+        p = {k: v for k, v in base.items() if k != "glm"}
+        model = lgb.LGBMClassifier(**p)
+        model.fit(
+            cut(X_tr),
+            y_tr,
+            init_score=m_tr,
+            eval_X=(cut(X_va),),
+            eval_y=(y_va,),
+            eval_init_score=[m_va],
+            eval_metric="auc",
+            callbacks=[lgb.early_stopping(200, verbose=False)],
+        )
+        raw = lambda X, m: _sigmoid(model.predict(cut(X), raw_score=True) + m)  # noqa: E731
+        return raw(X_va, m_va), raw(X_te, m_te)
+
+    return fit_predict, base
+
+
 def tabm(**params):
     """TabM (Gorishniy et al., 2025) via pytabkit: an efficient ensemble of MLPs
     that share most weights. A second, differently built neural network for the blend."""

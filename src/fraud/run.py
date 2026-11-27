@@ -18,6 +18,10 @@ FAST = {"learning_rate": 0.08}  # quicker runs for comparing feature ideas
 F = ["digits", "all_te"]  # the feature set that won the comparisons (see reports/experiments.csv)
 F2 = F + ["digit_freq"]  # + value counts: better in 4 of 5 folds (lgb_fast_freq2)
 
+K_GLM = ["keys", "key_te"]
+K_TREE = K_GLM + ["drop_keys"]  # keep raw values, their encodings, cents and encoded keys
+SHALLOW = {"num_leaves": 4, "min_child_samples": 100, "colsample_bytree": 0.5, "learning_rate": 0.03}
+
 # name -> (model factory, factory kwargs, use original rows?, feature steps)
 EXPERIMENTS = {
     "lgb_base": (models.lightgbm, {}, False, []),
@@ -55,6 +59,23 @@ EXPERIMENTS = {
     "mlp_raw": (models.realmlp, {}, False, []),
     "mlp_f_e32": (models.realmlp, {"n_epochs": 32}, False, F),
     "xgb_base": (models.xgboost, {}, False, []),
+    # 27 Nov. Tried on folds 0-1 and dropped: group mean/deviation "profile" features
+    # for LightGBM (-0.0001/-0.0003), a one-hot-only logistic regression (0.944 on fold 0)
+    # and one-hot pairs of low-cardinality columns in the spline LR (-0.005 on fold 0).
+    # K: digit keys (cent, integer, tens, tenths, leading digits, length), target-encoded
+    # with the raw values. Shallow trees: the target is close to additive.
+    "glm_k": (models.key_glm, {}, False, K_GLM),
+    "lgb_k4": (models.lightgbm, SHALLOW, False, K_TREE),
+    "glmb_k4": (
+        models.glm_boost,
+        {**SHALLOW, "tree_drop": [k for k in features.KEYS if not k.endswith("__cent")]},
+        False,
+        K_GLM,
+    ),
+    "xgb_k2": (models.xgboost, {"max_depth": 2, "colsample_bytree": 0.5, "min_child_weight": 20}, False, K_TREE),
+    "cat_k3": (models.catboost, {"depth": 3, "learning_rate": 0.06}, False, K_TREE),
+    "mlp_k": (models.realmlp, {"n_epochs": 32}, False, K_TREE),
+    "tabm_k": (models.tabm, {}, False, K_TREE),
     "cat_base": (models.catboost, {}, False, []),
 }
 
@@ -71,6 +92,9 @@ def build_steps(names, X, X_test, X_orig, y_orig):
         "fine_te": lambda: features.te(features.FINE_TE),
         "digit_freq": lambda: features.digit_freq([X, X_test, X_orig]),
         "pairs": lambda: features.pairs(),
+        "keys": lambda: features.keys(),
+        "key_te": lambda: features.te(list(X.columns) + features.KEYS, smooth=20.0),
+        "drop_keys": lambda: features.drop([k for k in features.KEYS if not k.endswith("__cent")]),
         "pair_te": lambda: features.te(features.pairs().columns),
         "drop_pairs": lambda: features.drop(features.pairs().columns),
     }

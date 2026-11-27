@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import numpy as np
 import pandas as pd
 from sklearn.preprocessing import TargetEncoder
 
@@ -174,17 +175,47 @@ def pairs(base: list[str] | None = None) -> Step:
     return step
 
 
+KEY_PARTS = ["cent", "integer", "tens", "tenths", "leading1", "leading2", "length"]
+KEYS = [f"{c}__{p}" for c in DECIMAL for p in KEY_PARTS]
+
+
+def split_keys(X: pd.DataFrame, cols: list[str] | None = None) -> pd.DataFrame:
+    """Seven digit views of each decimal number (label-free), e.g. for 1234.56:
+    cent 56, integer 1234, tens 123 (integer without its last digit), tenths 12345
+    (value to one decimal, times 10), leading1 1, leading2 12, length 4 (integer digits).
+
+    The generator treats these views differently from the value as a whole:
+    fraud rates differ by last digits and by the size of the number.
+    """
+    cols = cols or DECIMAL
+    new = {}
+    for c in cols:
+        cents = (X[c].to_numpy() * 100).round().astype("int64")
+        integer = cents // 100
+        length = np.where(integer > 0, np.floor(np.log10(np.maximum(integer, 1))).astype("int64") + 1, 1)
+        leading1 = np.where(integer > 0, integer // 10 ** (length - 1), 0)
+        leading2 = np.where(length >= 2, integer // 10 ** np.maximum(length - 2, 0), leading1)
+        views = [cents % 100, integer, cents // 1000, cents // 10, leading1, leading2, length]
+        for part, v in zip(KEY_PARTS, views, strict=True):
+            new[f"{c}__{part}"] = v
+    return pd.concat([X, pd.DataFrame(new, index=X.index)], axis=1)
+
+
+def keys() -> Step:
+    return lambda X_tr, y_tr, X_va, X_te: tuple(split_keys(X) for X in (X_tr, X_va, X_te))
+
+
 def drop(cols: list[str]) -> Step:
     """Remove helper columns once they have been encoded."""
     return lambda X_tr, y_tr, X_va, X_te: tuple(X.drop(columns=cols) for X in (X_tr, X_va, X_te))
 
 
-def te(cols: list[str] | None = None, seed: int = 42) -> Step:
+def te(cols: list[str] | None = None, seed: int = 42, smooth: float | str = "auto") -> Step:
     """Target-encode ``cols`` as categories. Columns missing from the frame are skipped."""
 
     def step(X_tr, y_tr, X_va, X_te):
         cols_ = [c for c in (cols or HIGH_CARD) if c in X_tr.columns]
-        enc = TargetEncoder(target_type="binary", cv=5, shuffle=True, random_state=seed)
+        enc = TargetEncoder(target_type="binary", smooth=smooth, cv=5, shuffle=True, random_state=seed)
         as_str = lambda X: X[cols_].astype(str)  # noqa: E731 - values as categories
         names = [f"{c}__te" for c in cols_]
         tr = pd.DataFrame(enc.fit_transform(as_str(X_tr), y_tr), columns=names, index=X_tr.index)
