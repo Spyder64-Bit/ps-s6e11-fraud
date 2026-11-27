@@ -72,6 +72,12 @@ EXPERIMENTS = {
         False,
         K_GLM,
     ),
+    "glmb_k4_slow": (
+        models.glm_boost,
+        {**SHALLOW, "learning_rate": 0.015, "tree_drop": [k for k in features.KEYS if not k.endswith("__cent")]},
+        False,
+        K_GLM,
+    ),
     "xgb_k2": (models.xgboost, {"max_depth": 2, "colsample_bytree": 0.5, "min_child_weight": 20}, False, K_TREE),
     "cat_k3": (models.catboost, {"depth": 3, "learning_rate": 0.06}, False, K_TREE),
     "mlp_k": (models.realmlp, {"n_epochs": 32}, False, K_TREE),
