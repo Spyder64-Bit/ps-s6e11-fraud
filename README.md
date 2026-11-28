@@ -68,7 +68,10 @@ TODO: private scores.
 
 ## What I learned
 
-TODO.
+* **Look at how the data was made before tuning models.** The biggest gains came from noticing that the synthetic values are copied from a small original dataset and carry digit fingerprints, not from model tuning: digit keys and target encoding moved CV from 0.9468 to 0.9500, more than every later step together.
+* **Simple models can win on additive targets.** A strongly regularised logistic regression matched the gradient-boosted trees, and trees helped most when they only modelled what the GLM left over.
+* **Most ideas are neutral.** Interactions, group profiles, the original rows, seed bagging and blend-optimiser tuning all landed within ±0.0001. Logging every run in one CSV, on the same folds, is what made "neutral" a clear answer instead of a guess.
+* **The public leaderboard is a noisy sample.** Decisions were made on 560,000 out-of-fold rows, not on the public share of the test set, and the public score was used only to check that each submission was sane.
 
 ## Reproduce
 
