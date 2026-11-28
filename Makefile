@@ -21,13 +21,22 @@ lint:
 	$(VENV)/bin/ruff check src tests
 	$(VENV)/bin/ruff format --check src tests
 
-# Final models (about 30 minutes on 6 cores), then the blend
-final:
-	$(PY) -m fraud.run lgb_f xgb_f cat_f
+# Final models: the 13 members of the final blend (several hours; the neural
+# networks need a CUDA GPU), then full-data refits of the 9 tree/GLM models.
+TREES := glm_k glmb_k4 glmb_xgb2 glmb_cat3 lgb_k4 xgb_k2 cat_k3 lgb_f2 cat_f2
+NETS  := tabm_k tabm_f2 mlp_f2_s1 mlp_f2_s2
 
+final:
+	$(PY) -m fraud.run $(TREES) $(NETS)
+	$(PY) -m fraud.refit $(TREES)
+
+# The two final submissions: equal-weight rank averages of the same 13 models,
+# with fold-averaged test predictions (blend_v5) and with full-data refits (blend_v6).
 blend:
-	$(PY) -m fraud.blend lgb_f xgb_f cat_f --name blend_final
-	$(PY) -m fraud.submit blend_final
+	$(PY) -m fraud.blend $(TREES) $(NETS) --equal --name blend_v5
+	$(PY) -m fraud.blend $(addsuffix _full,$(TREES)) $(NETS) --equal --name blend_v6
+	$(PY) -m fraud.submit blend_v5
+	$(PY) -m fraud.submit blend_v6
 
 clean:
 	find . -name __pycache__ -prune -exec rm -rf {} +

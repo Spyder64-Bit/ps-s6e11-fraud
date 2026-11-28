@@ -2,7 +2,7 @@
 
 My solution to Kaggle's [Playground Series S6E11](https://www.kaggle.com/competitions/playground-series-s6e11): rank 300,000 card transactions by how likely each one is to be fraud. The metric is ROC AUC.
 
-**Final private leaderboard: TODO.** Best public score: 0.95129 (CV 0.95079).
+**Final private leaderboard: TODO.** Best public score: 0.95152 (CV 0.95084).
 
 Everything here is my own models trained on the competition data. No predictions from other people's notebooks are blended in, and nothing is tuned against the public leaderboard: every decision is made on 5-fold cross-validation.
 
@@ -42,7 +42,20 @@ Each of the six decimal columns gets seven label-free **digit keys**: cents, int
 
 Predictions are converted to ranks and averaged with weights fitted on out-of-fold predictions ([`src/fraud/blend.py`](src/fraud/blend.py)). Because fitted weights flatter the OOF score, the blend is also scored with weights fitted on four folds and evaluated on the fifth. Equal weights score the same, so the blend is not overfit to its weights.
 
-TODO: final blend table and the two final submissions.
+The final blend is an **equal-weight rank average of 13 models**: the key GLM, the three GLM-boosted models (LightGBM, XGBoost, CatBoost), shallow LightGBM / XGBoost / CatBoost on the keys, LightGBM and CatBoost on the earlier digit features, two TabM and two RealMLP networks. Fitted weights reach 0.95083 when cross-validated, equal weights 0.95084.
+
+### 4. Full-data refit
+
+CV predicts the test set with the average of five fold models, each trained on 80% of the rows. [`src/fraud/refit.py`](src/fraud/refit.py) retrains the nine tree and GLM models on **all 700,000 rows** instead: it reruns fold 0 with early stopping to find the number of trees (each rerun reproduced its logged fold AUC exactly), then trains on every row with 1.2× that many trees. The neural networks pick their best epoch on validation data, so they keep their fold averages. Refit and fold-average test predictions agree closely (Spearman 0.993–0.9997, see [`reports/refits.csv`](reports/refits.csv)).
+
+CV cannot score a full-data model, so the two final submissions differ only in this step:
+
+| Submission | Test predictions | CV AUC | Public AUC |
+|---|---|---|---|
+| `blend_v6` | 9 models refit on all rows + 4 networks fold-averaged | 0.95084 | 0.95152 |
+| `blend_v5` | all 13 models fold-averaged | 0.95084 | 0.95130 |
+
+TODO: private scores.
 
 ## What did not work
 
@@ -68,6 +81,9 @@ python -m fraud.run --list          # all registered experiments
 python -m fraud.run glm_k glmb_k4   # run experiments (OOF + test predictions to oof/)
 python -m fraud.blend glmb_k4 glm_k lgb_k4 --name my_blend
 python -m fraud.submit my_blend     # submissions/my_blend.csv
+python -m fraud.refit glmb_k4       # refit on all rows -> oof/glmb_k4_full.npz
+
+make final blend                    # the final 13 models, refits and both final submissions
 ```
 
 ## Credits
