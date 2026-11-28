@@ -2,7 +2,7 @@
 
 My solution to Kaggle's [Playground Series S6E11](https://www.kaggle.com/competitions/playground-series-s6e11): rank 300,000 card transactions by how likely each one is to be fraud. The metric is ROC AUC.
 
-**Final private leaderboard: TODO.** Best public score: 0.95173 (CV 0.95100).
+**Final private leaderboard: TODO.** Best public score: 0.95178 (CV 0.95112 on within-fold ranks).
 
 Everything here is my own models trained on the competition data. No predictions from other people's notebooks are blended in, and nothing is tuned against the public leaderboard: every decision is made on 5-fold cross-validation.
 
@@ -54,12 +54,21 @@ CV cannot score a full-data model, so refit and fold-average versions of each bl
 
 | Submission | Models | Test predictions | CV AUC | Public AUC |
 |---|---|---|---|---|
+| `blend_v8_full` | 17 | as v7_full, then zero-fraud zones (section 5) | 0.95112* | 0.95178 |
 | `blend_v7_full` | 17 | 13 refit on all rows, 4 fold-averaged | 0.95100 | 0.95173 |
 | `blend_v7` | 17 | all fold-averaged | 0.95100 | 0.95153 |
 | `blend_v6` | 13 | 9 refit, 4 fold-averaged | 0.95084 | 0.95152 |
 | `blend_v5` | 13 | all fold-averaged | 0.95084 | 0.95130 |
 
-On the public share of the test set, the refit added +0.0002 in both pairs. The two final submissions are `blend_v7_full` and `blend_v7`: the best CV, with and without the step CV cannot check.
+On the public share of the test set, the refit added +0.0002 in both pairs.
+
+\* Scored on ranks within each fold, where v7_full scores 0.95105.
+
+### 5. Zero-fraud zones
+
+Among the ~11,700 training frauds, none has `merchant_risk_score` below 13.1, while the original dataset has three. Likewise, none has every risk flag clear, `velocity_score` ≤ 4.1 and merchant risk below 34.8. The models rank these rows low but not lowest, so [`src/fraud/zones.py`](src/fraud/zones.py) moves them below every other row. Public notebooks found these zones on all labelled rows, which leaves nothing to test them on. Here, each fold's edges come from the other four folds. No held-out fold had a fraud inside the zones, and AUC rose on every fold (+0.00006 to +0.00010). Two other published zones did catch a held-out fraud and cost up to −0.00018 on that fold, so they are not used. The test set uses edges from all training rows and moves 15,312 rows (5.1%, as in training).
+
+The two final submissions are `blend_v8_full` and `blend_v7_full`: the best CV, with and without the zones, the newest step and the one with a tail risk (a single test fraud inside a zone would cost more than the zone gains).
 
 TODO: private scores.
 

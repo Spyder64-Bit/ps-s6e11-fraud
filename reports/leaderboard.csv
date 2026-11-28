@@ -8,3 +8,4 @@ date,submission,description,oof_auc,public_auc
 2026-11-28,blend_v6,"Blend v5 with its 9 tree/GLM models refit on all training rows (NNs fold-averaged)",0.95084,0.95152
 2026-11-28,blend_v7_full,"v6 + 4 RealMLP seeds on value categories (17 models); trees, GLMs and these nets refit on all rows",0.95100,0.95173
 2026-11-28,blend_v7,"Same 17 models as blend_v7_full, all test predictions fold-averaged",0.95100,0.95153
+2026-11-28,blend_v8_full,"blend_v7_full + two zero-fraud zones sent to the bottom (edges cross-validated)",0.95112,0.95178
