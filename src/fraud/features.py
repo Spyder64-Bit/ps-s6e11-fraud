@@ -291,3 +291,19 @@ def value_cats(frames: list[pd.DataFrame], digit_keys: bool = False) -> Step:
         return add(X_tr), add(X_va), add(X_te)
 
     return step
+
+
+def crosses() -> Step:
+    """The value-category network's two crosses as string columns (label-free), for
+    the key GLM to one-hot and for :func:`te` to encode."""
+
+    def add(X: pd.DataFrame) -> pd.DataFrame:
+        new = {}
+        for cols in VALUE_CAT_CROSSES:
+            s = X[cols[0]].astype(str)
+            for c in cols[1:]:
+                s = s + "_" + X[c].astype(str)
+            new["*".join(cols)] = s
+        return X.assign(**new)
+
+    return lambda X_tr, y_tr, X_va, X_te: tuple(add(X) for X in (X_tr, X_va, X_te))

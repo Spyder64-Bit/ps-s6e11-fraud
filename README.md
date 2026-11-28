@@ -91,6 +91,7 @@ TODO: private scores.
 * **CatBoost's own categorical encoding** (raw values and digit keys as `cat_features`, ordered target statistics): 0.9406 on fold 0, far below the same trees on our encodings (0.9490).
 * **Digit keys as extra categories** for the value-category RealMLP: 0.94915 vs 0.95012 without them.
 * **Other value-category RealMLPs**: 3 epochs instead of 2 (0.94868), or no encoded columns at all (0.94994, rank correlation 0.998 with the original): neither adds to the blend.
+* **The value-category network's crosses for the GLM and trees** (merchant × card × 24h count, merchant × age, one-hot in the GLM and target-encoded for the trees): 0.95008 vs 0.95004 for the GLM, 0.95040 vs 0.95037 for the GLM-boosted LightGBM, nothing in the blend (+0.00001). The keys already carry what the crosses add.
 * **TabM on value categories**: does not fit in 4 GB of GPU memory.
 * **Tuning the blend optimiser**: a logistic-regression stacker, Nelder–Mead and equal weights all land within 0.00005.
 
