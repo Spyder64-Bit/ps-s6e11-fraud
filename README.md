@@ -69,9 +69,11 @@ TODO: private scores.
 * **Pairwise interactions** (target-encoded pairs for trees, one-hot pairs for the GLM): neutral to clearly worse.
 * **Group "profile" features** (amount vs. the mean of its merchant category, channel, ...): slightly worse.
 * **A one-hot-only logistic regression**, without the encoded rates: 0.944 on one fold.
-* **Seed bagging** the GLM-boosted models: seeds correlate at 0.9994+, so a 4-seed LightGBM bag scores the same as one seed (0.95037) and swapping bags into the blend changes nothing.
+* **Seed bagging** the GLM-boosted trees: seeds correlate at 0.9994+, so a 4-seed LightGBM bag scores the same as one seed (0.95037) and swapping bags into the blend changes nothing.
+* **Bagging the target encoder** (another seed for its cross-fitting): seeds correlate at 0.998, and the bag of two scores 0.95038 vs 0.95037.
 * **CatBoost's own categorical encoding** (raw values and digit keys as `cat_features`, ordered target statistics): 0.9406 on fold 0, far below the same trees on our encodings (0.9490).
 * **Digit keys as extra categories** for the value-category RealMLP: 0.94915 vs 0.95012 without them.
+* **Other value-category RealMLPs**: 3 epochs instead of 2 (0.94868), or no encoded columns at all (0.94994, rank correlation 0.998 with the original): neither adds to the blend.
 * **TabM on value categories**: does not fit in 4 GB of GPU memory.
 * **Tuning the blend optimiser**: a logistic-regression stacker, Nelder–Mead and equal weights all land within 0.00005.
 

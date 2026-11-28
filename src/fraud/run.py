@@ -130,6 +130,14 @@ EXPERIMENTS = {
     "mlp_vc": (models.realmlp, YK_MLP, False, VC),
     **{f"mlp_vc_s{s}": (models.realmlp, {**YK_MLP, "random_state": s}, False, VC) for s in (1, 2, 3)},
     "mlp_vc_k": (models.realmlp, YK_MLP, False, ["value_cats_k", "value_cat_te"]),  # + digit keys as categories
+    "mlp_vc_e3": (models.realmlp, {**YK_MLP, "n_epochs": 3, "stop_epoch": 3}, False, VC),
+    "mlp_vc_note": (models.realmlp, YK_MLP, False, ["value_cats"]),  # values as categories only, no encodings
+    # Encoder bags: the encoder's seed decides how training rows are cross-fitted, so
+    # it changes the GLM as well as the trees.
+    **{
+        f"glmb_k4_e{s}": (models.glm_boost, {**SHALLOW, "tree_drop": RAW_KEYS}, False, ["keys", f"key_te_s{s}"])
+        for s in (1, 2, 3)
+    },
 }
 
 
@@ -154,6 +162,8 @@ def build_steps(names, X, X_test, X_orig, y_orig):
         "value_cat_te": lambda: features.te(features.VALUE_CAT_TE),
         "drop_pairs": lambda: features.drop(features.pairs().columns),
     }
+    for s in range(1, 10):
+        factories[f"key_te_s{s}"] = lambda s=s: features.te(list(X.columns) + features.KEYS, seed=s, smooth=20.0)
     return [factories[n]() for n in names]
 
 
