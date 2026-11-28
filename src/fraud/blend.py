@@ -12,6 +12,7 @@ fifth, using the same folds as every experiment.
 Usage::
 
     python -m fraud.blend lgb_f xgb_f cat_f --name blend_v1
+    python -m fraud.blend glm_k glmb_k4 --name my_blend --equal  # save equal weights
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("names", nargs="+", help="experiments to blend")
     parser.add_argument("--name", required=True, help="name to save the blend under in oof/")
+    parser.add_argument("--equal", action="store_true", help="save the equal-weight blend instead of tuned weights")
     args = parser.parse_args()
 
     _, y, *_ = load()
@@ -74,8 +76,10 @@ def main() -> None:
     print(f"  {'tuned weights':<24} OOF AUC {roc_auc_score(y, P @ w):.5f} (optimistic)")
     print(f"  {'tuned, cross-validated':<24} OOF AUC {honest_auc(P, y):.5f}")
 
+    if args.equal:
+        w = np.full(len(args.names), 1 / len(args.names))
     np.savez_compressed(OOF_DIR / f"{args.name}.npz", oof=P @ w, test=T @ w)
-    print(f"Saved oof/{args.name}.npz")
+    print(f"Saved oof/{args.name}.npz ({'equal' if args.equal else 'tuned'} weights)")
 
 
 if __name__ == "__main__":

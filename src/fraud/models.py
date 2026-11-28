@@ -3,6 +3,11 @@
 Each model early-stops on the validation fold. With ~140k validation rows
 per fold the optimism this adds is tiny, and every model gets the same
 treatment, so comparisons stay fair.
+
+Tree models record the number of trees early stopping kept in
+``fit_predict.best_rounds``. With ``fixed=True`` they train exactly
+``n_estimators`` (CatBoost: ``iterations``) trees without a validation set,
+which is how :mod:`fraud.refit` trains on all rows.
 """
 
 from __future__ import annotations
@@ -17,7 +22,7 @@ from fraud.data import CATEGORICAL
 SEED = 42
 
 
-def lightgbm(**params):
+def lightgbm(fixed: bool = False, **params):
     base = dict(
         objective="binary",
         learning_rate=0.03,
@@ -36,20 +41,25 @@ def lightgbm(**params):
 
     def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
         model = lgb.LGBMClassifier(**base)
-        model.fit(
-            X_tr,
-            y_tr,
-            eval_X=(X_va,),
-            eval_y=(y_va,),
-            eval_metric="auc",
-            callbacks=[lgb.early_stopping(200, verbose=False)],
-        )
+        if fixed:
+            model.fit(X_tr, y_tr)
+        else:
+            model.fit(
+                X_tr,
+                y_tr,
+                eval_X=(X_va,),
+                eval_y=(y_va,),
+                eval_metric="auc",
+                callbacks=[lgb.early_stopping(200, verbose=False)],
+            )
+            fit_predict.best_rounds.append(model.best_iteration_)
         return model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
 
+    fit_predict.best_rounds = []
     return fit_predict, base
 
 
-def xgboost(**params):
+def xgboost(fixed: bool = False, **params):
     base = dict(
         objective="binary:logistic",
         eval_metric="auc",
@@ -70,14 +80,24 @@ def xgboost(**params):
     base.update(params)
 
     def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
-        model = xgb.XGBClassifier(**base)
-        model.fit(X_tr, y_tr, eval_set=[(X_va, y_va)], verbose=False)
+        if fixed:
+            model = xgb.XGBClassifier(**_no_early_stop(base))
+            model.fit(X_tr, y_tr, verbose=False)
+        else:
+            model = xgb.XGBClassifier(**base)
+            model.fit(X_tr, y_tr, eval_set=[(X_va, y_va)], verbose=False)
+            fit_predict.best_rounds.append(model.best_iteration + 1)
         return model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
 
+    fit_predict.best_rounds = []
     return fit_predict, base
 
 
-def catboost(**params):
+def _no_early_stop(params: dict) -> dict:
+    return {k: v for k, v in params.items() if k != "early_stopping_rounds"}
+
+
+def catboost(fixed: bool = False, **params):
     base = dict(
         loss_function="Logloss",
         eval_metric="AUC",
@@ -103,9 +123,14 @@ def catboost(**params):
             return X
 
         model = cb.CatBoostClassifier(**base, cat_features=cats)
-        model.fit(prep(X_tr), y_tr, eval_set=(prep(X_va), y_va), use_best_model=True)
+        if fixed:
+            model.fit(prep(X_tr), y_tr)
+        else:
+            model.fit(prep(X_tr), y_tr, eval_set=(prep(X_va), y_va), use_best_model=True)
+            fit_predict.best_rounds.append(model.get_best_iteration() + 1)
         return model.predict_proba(prep(X_va))[:, 1], model.predict_proba(prep(X_te))[:, 1]
 
+    fit_predict.best_rounds = []
     return fit_predict, base
 
 
@@ -230,7 +255,9 @@ def _sigmoid(z):
     return 1 / (1 + np.exp(-z))
 
 
-def glm_boost(tree: str = "lgb", tree_drop: list[str] | None = None, glm: dict | None = None, **params):
+def glm_boost(
+    tree: str = "lgb", tree_drop: list[str] | None = None, glm: dict | None = None, fixed: bool = False, **params
+):
     """A shallow tree ensemble (``tree``: lgb, xgb or cat) that starts from the key
     GLM's margin instead of from zero, so the trees only model what the additive
     GLM leaves over.
@@ -247,32 +274,42 @@ def glm_boost(tree: str = "lgb", tree_drop: list[str] | None = None, glm: dict |
 
     def fit_lgb(X_tr, y_tr, m_tr, X_va, y_va, m_va):
         model = lgb.LGBMClassifier(**p)
-        model.fit(
-            X_tr,
-            y_tr,
-            init_score=m_tr,
-            eval_X=(X_va,),
-            eval_y=(y_va,),
-            eval_init_score=[m_va],
-            eval_metric="auc",
-            callbacks=[lgb.early_stopping(200, verbose=False)],
-        )
+        if fixed:
+            model.fit(X_tr, y_tr, init_score=m_tr)
+        else:
+            model.fit(
+                X_tr,
+                y_tr,
+                init_score=m_tr,
+                eval_X=(X_va,),
+                eval_y=(y_va,),
+                eval_init_score=[m_va],
+                eval_metric="auc",
+                callbacks=[lgb.early_stopping(200, verbose=False)],
+            )
+            fit_predict.best_rounds.append(model.best_iteration_)
         return lambda X, m: model.predict(X, raw_score=True) + m
 
     def fit_xgb(X_tr, y_tr, m_tr, X_va, y_va, m_va):
-        model = xgb.XGBClassifier(**p)
-        model.fit(X_tr, y_tr, base_margin=m_tr, eval_set=[(X_va, y_va)], base_margin_eval_set=[m_va], verbose=False)
+        if fixed:
+            model = xgb.XGBClassifier(**_no_early_stop(p))
+            model.fit(X_tr, y_tr, base_margin=m_tr, verbose=False)
+        else:
+            model = xgb.XGBClassifier(**p)
+            model.fit(X_tr, y_tr, base_margin=m_tr, eval_set=[(X_va, y_va)], base_margin_eval_set=[m_va], verbose=False)
+            fit_predict.best_rounds.append(model.best_iteration + 1)
         return lambda X, m: model.predict(X, output_margin=True, base_margin=m)
 
     def fit_cat(X_tr, y_tr, m_tr, X_va, y_va, m_va):
         cats = [c for c in CATEGORICAL if c in X_tr.columns]
         prep = lambda X: X.assign(**{c: X[c].astype(str) for c in cats})  # noqa: E731
         model = cb.CatBoostClassifier(**p, cat_features=cats)
-        model.fit(
-            cb.Pool(prep(X_tr), y_tr, cat_features=cats, baseline=m_tr),
-            eval_set=cb.Pool(prep(X_va), y_va, cat_features=cats, baseline=m_va),
-            use_best_model=True,
-        )
+        train = cb.Pool(prep(X_tr), y_tr, cat_features=cats, baseline=m_tr)
+        if fixed:
+            model.fit(train)
+        else:
+            model.fit(train, eval_set=cb.Pool(prep(X_va), y_va, cat_features=cats, baseline=m_va), use_best_model=True)
+            fit_predict.best_rounds.append(model.get_best_iteration() + 1)
         # Predicting on a pool without baseline gives the trees' part only; add the GLM's.
         return lambda X, m: model.predict(cb.Pool(prep(X), cat_features=cats), prediction_type="RawFormulaVal") + m
 
@@ -285,6 +322,7 @@ def glm_boost(tree: str = "lgb", tree_drop: list[str] | None = None, glm: dict |
         raw = fit(cut(X_tr), y_tr, m_tr, cut(X_va), y_va, m_va)
         return _sigmoid(raw(cut(X_va), m_va)), _sigmoid(raw(cut(X_te), m_te))
 
+    fit_predict.best_rounds = []
     return fit_predict, base
 
 
