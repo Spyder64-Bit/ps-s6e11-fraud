@@ -39,8 +39,9 @@ blend:
 	$(PY) -m fraud.blend $(addsuffix _full,$(TREES)) $(NETS) --equal --name blend_v6
 	$(PY) -m fraud.blend $(TREES) $(NETS) $(VC) --equal --name blend_v7
 	$(PY) -m fraud.blend $(addsuffix _full,$(TREES)) $(NETS) $(addsuffix _full,$(VC)) --equal --name blend_v7_full
-	$(PY) -m fraud.zones blend_v7_full --name blend_v8_full
-	for b in blend_v5 blend_v6 blend_v7 blend_v7_full blend_v8_full; do $(PY) -m fraud.submit $$b; done
+	$(PY) -m fraud.zones blend_v7_full --name blend_v8_full --zones low_merchant_risk clear_low_velocity
+	$(PY) -m fraud.zones blend_v7_full --name blend_v9_full
+	for b in blend_v5 blend_v6 blend_v7 blend_v7_full blend_v8_full blend_v9_full; do $(PY) -m fraud.submit $$b; done
 
 clean:
 	find . -name __pycache__ -prune -exec rm -rf {} +

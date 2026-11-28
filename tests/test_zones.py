@@ -18,7 +18,7 @@ def _frame(mrs, vel=None):
 def test_edge_is_the_lowest_fraud_and_the_zone_is_strictly_below_it():
     X = _frame([5.0, 10.0, 13.1, 20.0, 13.1])
     y = np.array([0, 0, 1, 0, 0])
-    edges = fit_edges(X, y)
+    edges = fit_edges(X, y, ["low_merchant_risk"])
     assert edges["low_merchant_risk"] == 13.1
     assert in_zone(X, edges).tolist() == [True, True, False, False, False]
 

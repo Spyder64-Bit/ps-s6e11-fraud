@@ -2,7 +2,7 @@
 
 My solution to Kaggle's [Playground Series S6E11](https://www.kaggle.com/competitions/playground-series-s6e11): rank 300,000 card transactions by how likely each one is to be fraud. The metric is ROC AUC.
 
-**Final private leaderboard: TODO.** Best public score: 0.95178 (CV 0.95112 on within-fold ranks).
+**Final private leaderboard: TODO.** Best public score: 0.95178 (CV 0.95111 on within-fold ranks).
 
 Everything here is my own models trained on the competition data. No predictions from other people's notebooks are blended in, and nothing is tuned against the public leaderboard: every decision is made on 5-fold cross-validation.
 
@@ -54,7 +54,8 @@ CV cannot score a full-data model, so refit and fold-average versions of each bl
 
 | Submission | Models | Test predictions | CV AUC | Public AUC |
 |---|---|---|---|---|
-| `blend_v8_full` | 17 | as v7_full, then zero-fraud zones (section 5) | 0.95112* | 0.95178 |
+| `blend_v9_full` | 17 | as v7_full, then the merchant-risk zone (section 5) | 0.95111* | 0.95178 |
+| `blend_v8_full` | 17 | as v7_full, then both zones | 0.95112* | 0.95178 |
 | `blend_v7_full` | 17 | 13 refit on all rows, 4 fold-averaged | 0.95100 | 0.95173 |
 | `blend_v7` | 17 | all fold-averaged | 0.95100 | 0.95153 |
 | `blend_v6` | 13 | 9 refit, 4 fold-averaged | 0.95084 | 0.95152 |
@@ -66,9 +67,16 @@ On the public share of the test set, the refit added +0.0002 in both pairs.
 
 ### 5. Zero-fraud zones
 
-Among the ~11,700 training frauds, none has `merchant_risk_score` below 13.1, while the original dataset has three. Likewise, none has every risk flag clear, `velocity_score` ≤ 4.1 and merchant risk below 34.8. The models rank these rows low but not lowest, so [`src/fraud/zones.py`](src/fraud/zones.py) moves them below every other row. Public notebooks found these zones on all labelled rows, which leaves nothing to test them on. Here, each fold's edges come from the other four folds. No held-out fold had a fraud inside the zones, and AUC rose on every fold (+0.00006 to +0.00010). Two other published zones did catch a held-out fraud and cost up to −0.00018 on that fold, so they are not used. The test set uses edges from all training rows and moves 15,312 rows (5.1%, as in training).
+Among the ~11,700 training frauds, none has `merchant_risk_score` below 13.1. Three sit at exactly 13.1. The models rank the 12,736 rows below that edge low, but not lowest, so [`src/fraud/zones.py`](src/fraud/zones.py) moves them below every other row. Each fold's edge comes from the other four folds: it is 13.1 every time, no held-out fold has a fraud below it, and AUC rises on every fold (+0.00005 to +0.00008).
 
-The two final submissions are `blend_v8_full` and `blend_v7_full`: the best CV, with and without the zones, the newest step and the one with a tail risk (a single test fraud inside a zone would cost more than the zone gains).
+A clean held-out fold is not enough on its own:
+
+* **Most zones like this are luck.** I searched ~50 zones of the same kind (below the lowest fraud, per numeric column and per category value). With edges from four folds, most of them caught a held-out fraud. One such fraud costs up to −0.0004 on its fold, several times what a zone gains.
+* **Without a real floor, the next fraud can land below.** With *n* training frauds that meet a zone's condition, a new fraud falls below all of them with probability up to 1/(n+1).
+* **So a zone needs outside evidence of a floor.** The merchant-risk zone has it: the original dataset has 0.9% of its frauds below 13.1. A generator that copied it faithfully would have put ~100 of our frauds there, and there are none.
+* **A second published zone is left out.** It covers rows with every risk flag clear, `velocity_score` ≤ 4.1 and merchant risk below 34.8. It also held up across folds (+0.000014), but rests on 15 frauds. Its shape was found on all labels, and if it were wrong it would cost ~7× its gain. With it (`blend_v8_full`), the public score is the same.
+
+The two final submissions are `blend_v9_full` and `blend_v7_full`: the best CV with and without the zone, the step with a tail risk.
 
 TODO: private scores.
 
