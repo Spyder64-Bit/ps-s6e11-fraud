@@ -2,7 +2,7 @@
 
 My solution to Kaggle's [Playground Series S6E11](https://www.kaggle.com/competitions/playground-series-s6e11): rank 300,000 card transactions by how likely each one is to be fraud. The metric is ROC AUC.
 
-**Final private leaderboard: TODO.** Best public score: 0.95152 (CV 0.95084).
+**Final private leaderboard: TODO.** Best public score: 0.95173 (CV 0.95100).
 
 Everything here is my own models trained on the competition data. No predictions from other people's notebooks are blended in, and nothing is tuned against the public leaderboard: every decision is made on 5-fold cross-validation.
 
@@ -32,28 +32,32 @@ Each of the six decimal columns gets seven label-free **digit keys**: cents, int
 | **Shallow LightGBM** (4 leaves) on the encoded keys | 0.95014 |
 | **Shallow XGBoost** (depth 2) | 0.95016 |
 | **LightGBM boosted from the GLM**: the trees start from the GLM's log-odds | **0.95037** |
-| RealMLP / TabM (neural networks, GPU) | 0.9495–0.9499 |
+| RealMLP / TabM on the encodings (neural networks, GPU) | 0.9495–0.9499 |
+| **RealMLP on value categories**: every value's integer part and cents as a category with a learned embedding, 2 epochs | 0.95012 |
 
 * **A logistic regression is one of the best models.** Each value enters twice: as a one-hot category (rare values pooled) and as its encoded fraud rate. Strong L2 keeps the thousands of one-hot weights near zero unless the data insists.
 * **Shallow trees beat deep ones.** With an additive target, deep trees mostly fit noise: on the same features, 4 leaves score 0.95014 and 31 leaves 0.94907.
 * **Boosting from the GLM** lets the trees model only what the additive GLM leaves over, and it is the best single model.
+* **The network that adds most is the one that sees the data differently.** RealMLP on the encodings ranks rows much like the trees. Fed the values themselves as categories ([yekenot's recipe](https://www.kaggle.com/code/yekenot/ps-s6-e11-realmlp-pytabkit)), it learns its own vector per value, scores 0.95012 and lifts the blend by +0.00016 on every fold but one, where it is level. A bug of mine first cost it 0.0016: each frame got its own category list, so validation codes pointed at the wrong embeddings ([`tests/test_features.py`](tests/test_features.py) now checks this).
 
 ### 3. Blend
 
 Predictions are converted to ranks and averaged with weights fitted on out-of-fold predictions ([`src/fraud/blend.py`](src/fraud/blend.py)). Because fitted weights flatter the OOF score, the blend is also scored with weights fitted on four folds and evaluated on the fifth. Equal weights score the same, so the blend is not overfit to its weights.
 
-The final blend is an **equal-weight rank average of 13 models**: the key GLM, the three GLM-boosted models (LightGBM, XGBoost, CatBoost), shallow LightGBM / XGBoost / CatBoost on the keys, LightGBM and CatBoost on the earlier digit features, two TabM and two RealMLP networks. Fitted weights reach 0.95083 when cross-validated, equal weights 0.95084.
+The final blend is an **equal-weight rank average of 17 models**: the key GLM, the three GLM-boosted models (LightGBM, XGBoost, CatBoost), shallow LightGBM / XGBoost / CatBoost on the keys, LightGBM and CatBoost on the earlier digit features, two TabM and two RealMLP networks on the encodings, and four seeds of the value-category RealMLP. Equal weights score 0.95100, fitted weights 0.95099 when cross-validated.
 
 ### 4. Full-data refit
 
-CV predicts the test set with the average of five fold models, each trained on 80% of the rows. [`src/fraud/refit.py`](src/fraud/refit.py) retrains the nine tree and GLM models on **all 700,000 rows** instead: it reruns fold 0 with early stopping to find the number of trees (each rerun reproduced its logged fold AUC exactly), then trains on every row with 1.2× that many trees. The neural networks pick their best epoch on validation data, so they keep their fold averages. Refit and fold-average test predictions agree closely (Spearman 0.993–0.9997, see [`reports/refits.csv`](reports/refits.csv)).
+CV predicts the test set with the average of five fold models, each trained on 80% of the rows. [`src/fraud/refit.py`](src/fraud/refit.py) retrains a model on **all 700,000 rows** instead. For the nine tree and GLM models it reruns fold 0 with early stopping to find the number of trees (each rerun reproduced its logged fold AUC exactly), then trains on every row with 1.2× that many trees. The value-category RealMLP trains a fixed two epochs, so it is simply trained again on every row. The four networks on the encodings pick their best epoch on validation data and keep their fold averages. Refit and fold-average test predictions agree closely (Spearman 0.993–0.9997, see [`reports/refits.csv`](reports/refits.csv)).
 
-CV cannot score a full-data model, so the two final submissions differ only in this step:
+CV cannot score a full-data model, so refit and fold-average versions of each blend have the same CV:
 
-| Submission | Test predictions | CV AUC | Public AUC |
-|---|---|---|---|
-| `blend_v6` | 9 models refit on all rows + 4 networks fold-averaged | 0.95084 | 0.95152 |
-| `blend_v5` | all 13 models fold-averaged | 0.95084 | 0.95130 |
+| Submission | Models | Test predictions | CV AUC | Public AUC |
+|---|---|---|---|---|
+| `blend_v7_full` | 17 | 13 refit on all rows, 4 fold-averaged | 0.95100 | 0.95173 |
+| `blend_v7` | 17 | all fold-averaged | 0.95100 | not submitted |
+| `blend_v6` | 13 | 9 refit, 4 fold-averaged | 0.95084 | 0.95152 |
+| `blend_v5` | 13 | all fold-averaged | 0.95084 | 0.95130 |
 
 TODO: private scores.
 
@@ -64,6 +68,7 @@ TODO: private scores.
 * **Group "profile" features** (amount vs. the mean of its merchant category, channel, ...): slightly worse.
 * **A one-hot-only logistic regression**, without the encoded rates: 0.944 on one fold.
 * **Seed bagging** the GLM-boosted models: seeds correlate at 0.9994+, so a 4-seed LightGBM bag scores the same as one seed (0.95037) and swapping bags into the blend changes nothing.
+* **CatBoost's own categorical encoding** (raw values and digit keys as `cat_features`, ordered target statistics): 0.9406 on fold 0, far below the same trees on our encodings (0.9490).
 * **Tuning the blend optimiser**: a logistic-regression stacker, Nelder–Mead and equal weights all land within 0.00005.
 
 ## What I learned

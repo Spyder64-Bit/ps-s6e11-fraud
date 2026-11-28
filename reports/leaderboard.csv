@@ -6,3 +6,4 @@ date,submission,description,oof_auc,public_auc
 2026-11-27,blend_v4,"Digit keys: key GLM, GLM-boosted shallow LGB, shallow XGB/Cat, TabM + F2 nets",0.95079,0.95129
 2026-11-27,blend_v5,"Equal-weight rank average of 13 models incl. GLM-boosted LGB/XGB/Cat",0.95084,0.95130
 2026-11-28,blend_v6,"Blend v5 with its 9 tree/GLM models refit on all training rows (NNs fold-averaged)",0.95084,0.95152
+2026-11-28,blend_v7_full,"v6 + 4 RealMLP seeds on value categories (17 models); trees, GLMs and these nets refit on all rows",0.95100,0.95173
