@@ -245,16 +245,20 @@ VALUE_CAT_CROSSES = [("merchant_category", "card_type", "txn_count_last_24h"), (
 VALUE_CAT_TE = ["*".join(c) for c in VALUE_CAT_CROSSES] + ["hours_since_last_txn"]
 
 
-def value_cats(frames: list[pd.DataFrame]) -> Step:
+def value_cats(frames: list[pd.DataFrame], digit_keys: bool = False) -> Step:
     """Label-free categorical views for a neural network: the integer part of every
     numeric column, the cents of four decimal columns, quantile bins of two columns
     and two crosses of categories. Category codes come from ``frames`` (train + test),
-    quantile edges from the training fold. The flags become categories too."""
+    quantile edges from the training fold. The flags become categories too.
+    With ``digit_keys`` the digit keys of :func:`split_keys` are added as categories."""
     from sklearn.preprocessing import KBinsDiscretizer
 
     def views(X: pd.DataFrame) -> dict[str, pd.Series]:
         out = {f"{c}__icat": np.floor(X[c]) for c in NUMERIC}
         out |= {f"{c}__ccat": (X[c] % 1).round(2) for c in VALUE_CAT_DECIMALS}
+        if digit_keys:
+            k = split_keys(X)
+            out |= {f"{c}__kcat": k[c] for c in KEYS if c.split("__")[1] not in ("cent", "integer")}
         for cols in VALUE_CAT_CROSSES:
             s = X[cols[0]].astype(str)
             for c in cols[1:]:

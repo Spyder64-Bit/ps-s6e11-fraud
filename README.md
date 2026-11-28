@@ -55,9 +55,11 @@ CV cannot score a full-data model, so refit and fold-average versions of each bl
 | Submission | Models | Test predictions | CV AUC | Public AUC |
 |---|---|---|---|---|
 | `blend_v7_full` | 17 | 13 refit on all rows, 4 fold-averaged | 0.95100 | 0.95173 |
-| `blend_v7` | 17 | all fold-averaged | 0.95100 | not submitted |
+| `blend_v7` | 17 | all fold-averaged | 0.95100 | 0.95153 |
 | `blend_v6` | 13 | 9 refit, 4 fold-averaged | 0.95084 | 0.95152 |
 | `blend_v5` | 13 | all fold-averaged | 0.95084 | 0.95130 |
+
+On the public share of the test set, the refit added +0.0002 in both pairs. The two final submissions are `blend_v7_full` and `blend_v7`: the best CV, with and without the step CV cannot check.
 
 TODO: private scores.
 
@@ -69,6 +71,8 @@ TODO: private scores.
 * **A one-hot-only logistic regression**, without the encoded rates: 0.944 on one fold.
 * **Seed bagging** the GLM-boosted models: seeds correlate at 0.9994+, so a 4-seed LightGBM bag scores the same as one seed (0.95037) and swapping bags into the blend changes nothing.
 * **CatBoost's own categorical encoding** (raw values and digit keys as `cat_features`, ordered target statistics): 0.9406 on fold 0, far below the same trees on our encodings (0.9490).
+* **Digit keys as extra categories** for the value-category RealMLP: 0.94915 vs 0.95012 without them.
+* **TabM on value categories**: does not fit in 4 GB of GPU memory.
 * **Tuning the blend optimiser**: a logistic-regression stacker, Nelder–Mead and equal weights all land within 0.00005.
 
 ## What I learned

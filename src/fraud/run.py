@@ -129,6 +129,7 @@ EXPERIMENTS = {
     # 28 Nov: a network that sees each value as a category (an embedding per value).
     "mlp_vc": (models.realmlp, YK_MLP, False, VC),
     **{f"mlp_vc_s{s}": (models.realmlp, {**YK_MLP, "random_state": s}, False, VC) for s in (1, 2, 3)},
+    "mlp_vc_k": (models.realmlp, YK_MLP, False, ["value_cats_k", "value_cat_te"]),  # + digit keys as categories
 }
 
 
@@ -149,6 +150,7 @@ def build_steps(names, X, X_test, X_orig, y_orig):
         "drop_keys": lambda: features.drop([k for k in features.KEYS if not k.endswith("__cent")]),
         "pair_te": lambda: features.te(features.pairs().columns),
         "value_cats": lambda: features.value_cats([X, X_test]),
+        "value_cats_k": lambda: features.value_cats([X, X_test], digit_keys=True),
         "value_cat_te": lambda: features.te(features.VALUE_CAT_TE),
         "drop_pairs": lambda: features.drop(features.pairs().columns),
     }
