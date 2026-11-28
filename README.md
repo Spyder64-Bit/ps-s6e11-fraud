@@ -50,6 +50,7 @@ TODO: final blend table and the two final submissions.
 * **Pairwise interactions** (target-encoded pairs for trees, one-hot pairs for the GLM): neutral to clearly worse.
 * **Group "profile" features** (amount vs. the mean of its merchant category, channel, ...): slightly worse.
 * **A one-hot-only logistic regression**, without the encoded rates: 0.944 on one fold.
+* **Seed bagging** the GLM-boosted models: seeds correlate at 0.9994+, so a 4-seed LightGBM bag scores the same as one seed (0.95037) and swapping bags into the blend changes nothing.
 * **Tuning the blend optimiser**: a logistic-regression stacker, Nelder–Mead and equal weights all land within 0.00005.
 
 ## What I learned
