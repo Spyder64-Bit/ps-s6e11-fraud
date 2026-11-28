@@ -92,6 +92,21 @@ EXPERIMENTS = {
         False,
         K_GLM,
     ),
+    # 28 Nov: seed bags of the best single models (the GLM is deterministic; the seed
+    # changes the trees' row and column sampling).
+    **{
+        f"glmb_k4_s{s}": (models.glm_boost, {**SHALLOW, "random_state": s, "tree_drop": RAW_KEYS}, False, K_GLM)
+        for s in (1, 2, 3)
+    },
+    **{
+        f"glmb_cat3_s{s}": (
+            models.glm_boost,
+            {"tree": "cat", "depth": 3, "learning_rate": 0.06, "random_seed": s, "tree_drop": RAW_KEYS},
+            False,
+            K_GLM,
+        )
+        for s in (1, 2)
+    },
     "xgb_k2": (models.xgboost, {"max_depth": 2, "colsample_bytree": 0.5, "min_child_weight": 20}, False, K_TREE),
     "cat_k3": (models.catboost, {"depth": 3, "learning_rate": 0.06}, False, K_TREE),
     "mlp_k": (models.realmlp, {"n_epochs": 32}, False, K_TREE),
