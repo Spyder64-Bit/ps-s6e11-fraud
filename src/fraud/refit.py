@@ -51,7 +51,9 @@ def rounds_key(factory, kwargs: dict) -> str | None:
         return "iterations" if kwargs.get("tree") == "cat" else "n_estimators"
     if factory in (models.key_glm, models.logistic):
         return None
-    raise ValueError(f"{factory.__name__} cannot be refitted (neural networks pick their epoch on validation data)")
+    if factory is models.realmlp and kwargs.get("use_early_stopping") is False and "stop_epoch" in kwargs:
+        return None  # trains a fixed number of epochs; the validation frame is only logged
+    raise ValueError(f"{factory.__name__} cannot be refitted: it picks its epoch on the validation fold")
 
 
 def refit(name: str, X, y, X_test, X_orig, y_orig) -> dict:
@@ -61,7 +63,9 @@ def refit(name: str, X, y, X_test, X_orig, y_orig) -> dict:
     key = rounds_key(factory, kwargs)
     oof, test_cv = load_oof(name)
     steps = lambda: build_steps(step_names, X, X_test, X_orig, y_orig)  # noqa: E731 - fresh steps per fit
-    dummy = X_test.head(1000)  # stands in for the validation frame, which the full fit does not have
+    # Labelled training rows stand in for the validation frame, which a full fit does
+    # not have. Nothing is chosen on them: tree counts are fixed, networks only log them.
+    dummy_X, dummy_y = X.head(1000), y.head(1000)
     start = time.perf_counter()
     row = {"name": name, "fold0_auc": None, "fold0_logged": None, "best_trees": None, "full_trees": None}
 
@@ -69,7 +73,7 @@ def refit(name: str, X, y, X_test, X_orig, y_orig) -> dict:
     if key is not None:
         fit_predict, _ = factory(**kwargs)
         tr, va = folds(y)[0]
-        va_pred, _ = features.with_steps(fit_predict, steps())(X.iloc[tr], y.iloc[tr], X.iloc[va], y.iloc[va], dummy)
+        va_pred, _ = features.with_steps(fit_predict, steps())(X.iloc[tr], y.iloc[tr], X.iloc[va], y.iloc[va], dummy_X)
         row["fold0_auc"] = roc_auc_score(y.iloc[va], va_pred)
         row["fold0_logged"] = roc_auc_score(y.iloc[va], oof[va])
         row["best_trees"] = fit_predict.best_rounds[0]
@@ -79,7 +83,7 @@ def refit(name: str, X, y, X_test, X_orig, y_orig) -> dict:
         extra = {"fixed": True, key: row["full_trees"]}
 
     fit_predict, _ = factory(**kwargs, **extra)
-    _, test_full = features.with_steps(fit_predict, steps())(X, y, dummy, None, X_test)
+    _, test_full = features.with_steps(fit_predict, steps())(X, y, dummy_X, dummy_y, X_test)
 
     row["spearman_vs_fold_avg"] = spearmanr(test_full, test_cv).statistic
     row["seconds"] = round(time.perf_counter() - start, 1)

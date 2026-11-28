@@ -21,6 +21,19 @@ F2 = F + ["digit_freq"]  # + value counts: better in 4 of 5 folds (lgb_fast_freq
 K_GLM = ["keys", "key_te"]
 K_TREE = K_GLM + ["drop_keys"]  # keep raw values, their encodings, cents and encoded keys
 RAW_KEYS = [k for k in features.KEYS if not k.endswith("__cent")]  # GLM-only inputs
+# yekenot's RealMLP settings: 8 networks trained side by side for exactly 2 epochs, so
+# the validation fold never picks an epoch.
+YK_MLP = dict(
+    n_ens=8, n_epochs=2, stop_epoch=2, batch_size=288, use_early_stopping=False,
+    lr=0.053, wd=0.018, sq_mom=0.988, lr_sched="flat_anneal", wd_sched="cos_log_15",
+    first_layer_lr_factor=0.25, embedding_size=5, max_one_hot_cat_size=16,
+    hidden_sizes=[512, 256, 128], act="silu", p_drop=0.05, p_drop_sched="pow5",
+    plr_hidden_1=16, plr_hidden_2=8, plr_act_name="gelu", plr_lr_factor=0.1151, plr_sigma=0.75,
+    use_ls=True, ls_eps=0.01, ls_eps_sched="sqrt_cos", add_front_scale=False,
+    bias_init_mode="neg-uniform-dynamic-2",
+    tfms=["one_hot", "median_center", "robust_scale", "smooth_clip", "embedding", "l2_normalize"],
+)  # fmt: skip
+VC = ["value_cats", "value_cat_te"]
 SHALLOW = {"num_leaves": 4, "min_child_samples": 100, "colsample_bytree": 0.5, "learning_rate": 0.03}
 
 # name -> (model factory, factory kwargs, use original rows?, feature steps)
@@ -113,6 +126,9 @@ EXPERIMENTS = {
     "tabm_k": (models.tabm, {}, False, K_TREE),
     "tabm_k_s1": (models.tabm, {"random_state": 1}, False, K_TREE),
     "cat_base": (models.catboost, {}, False, []),
+    # 28 Nov: a network that sees each value as a category (an embedding per value).
+    "mlp_vc": (models.realmlp, YK_MLP, False, VC),
+    **{f"mlp_vc_s{s}": (models.realmlp, {**YK_MLP, "random_state": s}, False, VC) for s in (1, 2, 3)},
 }
 
 
@@ -132,6 +148,8 @@ def build_steps(names, X, X_test, X_orig, y_orig):
         "key_te": lambda: features.te(list(X.columns) + features.KEYS, smooth=20.0),
         "drop_keys": lambda: features.drop([k for k in features.KEYS if not k.endswith("__cent")]),
         "pair_te": lambda: features.te(features.pairs().columns),
+        "value_cats": lambda: features.value_cats([X, X_test]),
+        "value_cat_te": lambda: features.te(features.VALUE_CAT_TE),
         "drop_pairs": lambda: features.drop(features.pairs().columns),
     }
     return [factories[n]() for n in names]

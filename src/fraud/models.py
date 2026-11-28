@@ -139,6 +139,18 @@ def rank(a: np.ndarray) -> np.ndarray:
     return (np.argsort(np.argsort(a)) + 0.5) / len(a)
 
 
+def _free_gpu(model) -> None:
+    """Release a network's GPU memory before the next fold (4 GB cards run out otherwise)."""
+    import gc
+
+    import torch
+
+    del model
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 def realmlp(**params):
     """RealMLP (Holzmüller et al., 2024) via pytabkit, on the GPU if available.
 
@@ -164,7 +176,9 @@ def realmlp(**params):
     def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
         model = RealMLP_TD_Classifier(**base)
         model.fit(X_tr, y_tr.to_numpy(), X_val=X_va, y_val=y_va.to_numpy())
-        return model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
+        out = model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
+        _free_gpu(model)
+        return out
 
     return fit_predict, base
 
@@ -346,6 +360,8 @@ def tabm(**params):
     def fit_predict(X_tr, y_tr, X_va, y_va, X_te):
         model = TabM_D_Classifier(**base)
         model.fit(X_tr, y_tr.to_numpy(), X_val=X_va, y_val=y_va.to_numpy())
-        return model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
+        out = model.predict_proba(X_va)[:, 1], model.predict_proba(X_te)[:, 1]
+        _free_gpu(model)
+        return out
 
     return fit_predict, base

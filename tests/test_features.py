@@ -76,3 +76,27 @@ def test_blend_weights_are_a_simplex_and_prefer_the_better_model():
     w = fit_weights(np.column_stack([to_rank(good), to_rank(bad)]), y)
     assert np.isclose(w.sum(), 1) and (w >= 0).all()
     assert w[0] > w[1]
+
+
+def test_value_cats_codes_mean_the_same_value_in_every_frame():
+    from fraud.data import BOOLEAN
+    from fraud.features import NUMERIC, value_cats
+
+    rng = np.random.default_rng(0)
+
+    def frame(n):
+        X = pd.DataFrame({c: rng.integers(0, 50, n) + rng.integers(0, 100, n) / 100 for c in NUMERIC})
+        X["merchant_category"] = rng.choice(["a", "b"], n)
+        X["card_type"] = rng.choice(["v", "m"], n)
+        for c in BOOLEAN:
+            X[c] = rng.integers(0, 2, n).astype("int8")
+        return X
+
+    X_tr, X_va = frame(300), frame(40)
+    step = value_cats([X_tr, X_va])
+    tr, va, _ = step(X_tr, pd.Series(rng.integers(0, 2, 300)), X_va, X_va)
+    col = "amount_usd__icat"
+    # Same category list everywhere, so pandas codes line up across frames.
+    assert list(tr[col].cat.categories) == list(va[col].cat.categories)
+    by_code = dict(zip(tr[col].cat.codes, np.floor(X_tr["amount_usd"]), strict=True))
+    assert all(by_code.get(c, v) == v for c, v in zip(va[col].cat.codes, np.floor(X_va["amount_usd"]), strict=True))

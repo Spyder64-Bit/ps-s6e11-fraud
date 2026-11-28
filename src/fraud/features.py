@@ -235,3 +235,55 @@ def with_steps(fit_predict, steps: list[Step]):
         return fit_predict(X_tr, y_tr, X_va, y_va, X_te)
 
     return wrapped
+
+
+# yekenot's RealMLP inputs ("PS|S6|E11: RealMLP · PyTabKit" on Kaggle): each value
+# as a category the network learns an embedding for, instead of its encoded rate.
+VALUE_CAT_DECIMALS = ["amount_usd", "hours_since_last_txn", "velocity_score", "distance_from_home_km"]
+VALUE_CAT_BINS = [("merchant_risk_score", 7), ("hours_since_last_txn", 500), ("hours_since_last_txn", 1000)]
+VALUE_CAT_CROSSES = [("merchant_category", "card_type", "txn_count_last_24h"), ("merchant_category", "customer_age")]
+VALUE_CAT_TE = ["*".join(c) for c in VALUE_CAT_CROSSES] + ["hours_since_last_txn"]
+
+
+def value_cats(frames: list[pd.DataFrame]) -> Step:
+    """Label-free categorical views for a neural network: the integer part of every
+    numeric column, the cents of four decimal columns, quantile bins of two columns
+    and two crosses of categories. Category codes come from ``frames`` (train + test),
+    quantile edges from the training fold. The flags become categories too."""
+    from sklearn.preprocessing import KBinsDiscretizer
+
+    def views(X: pd.DataFrame) -> dict[str, pd.Series]:
+        out = {f"{c}__icat": np.floor(X[c]) for c in NUMERIC}
+        out |= {f"{c}__ccat": (X[c] % 1).round(2) for c in VALUE_CAT_DECIMALS}
+        for cols in VALUE_CAT_CROSSES:
+            s = X[cols[0]].astype(str)
+            for c in cols[1:]:
+                s = s + "_" + X[c].astype(str)
+            out["*".join(cols)] = s
+        return out
+
+    vocab = {}
+    for name, parts in zip(views(frames[0]), zip(*(views(f).values() for f in frames), strict=True), strict=True):
+        vocab[name] = pd.Index(pd.unique(pd.concat(parts, ignore_index=True)))
+
+    def step(X_tr, y_tr, X_va, X_te):
+        bins = [
+            (c, n, KBinsDiscretizer(n_bins=n, encode="ordinal", strategy="quantile", subsample=None).fit(X_tr[[c]]))
+            for c, n in VALUE_CAT_BINS
+        ]
+
+        # Every frame gets the same category list, so a code means the same value in
+        # the training, validation and test frames.
+        def cat(codes, n: int) -> pd.Categorical:
+            return pd.Categorical(codes, categories=range(n))
+
+        def add(X: pd.DataFrame) -> pd.DataFrame:
+            new = {name: cat(vocab[name].get_indexer(v), len(vocab[name])) for name, v in views(X).items()}
+            new |= {f"{c}__q{n}": cat(kb.transform(X[[c]]).ravel().astype("int64"), n) for c, n, kb in bins}
+            new |= {c: cat(X[c].astype("int64"), 2) for c in BOOLEAN}
+            new = pd.DataFrame(new, index=X.index)
+            return pd.concat([X.drop(columns=BOOLEAN), new], axis=1)
+
+        return add(X_tr), add(X_va), add(X_te)
+
+    return step
