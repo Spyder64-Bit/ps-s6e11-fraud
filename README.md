@@ -2,7 +2,7 @@
 
 My solution to Kaggle's [Playground Series S6E11](https://www.kaggle.com/competitions/playground-series-s6e11): rank 300,000 card transactions by how likely each one is to be fraud. The metric is ROC AUC.
 
-**Final private leaderboard: TODO.** Best public score: 0.95178 (CV 0.95111 on within-fold ranks).
+**Final private leaderboard: 0.94821, rank 1004 of 3,769 (top 27%)**, up from 1216 on the public board. The winning score was 0.95019. Best public score: 0.95178 (CV 0.95111 on within-fold ranks).
 
 Everything here is my own models trained on the competition data. No predictions from other people's notebooks are blended in, and nothing is tuned against the public leaderboard: every decision is made on 5-fold cross-validation.
 
@@ -52,16 +52,16 @@ CV predicts the test set with the average of five fold models, each trained on 8
 
 CV cannot score a full-data model, so refit and fold-average versions of each blend have the same CV:
 
-| Submission | Models | Test predictions | CV AUC | Public AUC |
-|---|---|---|---|---|
-| `blend_v9_full` | 17 | as v7_full, then the merchant-risk zone (section 5) | 0.95111* | 0.95178 |
-| `blend_v8_full` | 17 | as v7_full, then both zones | 0.95112* | 0.95178 |
-| `blend_v7_full` | 17 | 13 refit on all rows, 4 fold-averaged | 0.95100 | 0.95173 |
-| `blend_v7` | 17 | all fold-averaged | 0.95100 | 0.95153 |
-| `blend_v6` | 13 | 9 refit, 4 fold-averaged | 0.95084 | 0.95152 |
-| `blend_v5` | 13 | all fold-averaged | 0.95084 | 0.95130 |
+| Submission | Models | Test predictions | CV AUC | Public AUC | Private AUC |
+|---|---|---|---|---|---|
+| `blend_v9_full` | 17 | as v7_full, then the merchant-risk zone (section 5) | 0.95111* | 0.95178 | **0.94821** |
+| `blend_v8_full` | 17 | as v7_full, then both zones | 0.95112* | 0.95178 | 0.94814 |
+| `blend_v7_full` | 17 | 13 refit on all rows, 4 fold-averaged | 0.95100 | 0.95173 | 0.94815 |
+| `blend_v7` | 17 | all fold-averaged | 0.95100 | 0.95153 | 0.94805 |
+| `blend_v6` | 13 | 9 refit, 4 fold-averaged | 0.95084 | 0.95152 | 0.94806 |
+| `blend_v5` | 13 | all fold-averaged | 0.95084 | 0.95130 | 0.94797 |
 
-On the public share of the test set, the refit added +0.0002 in both pairs.
+On the public share of the test set, the refit added +0.0002 in both pairs; on the private share, +0.0001 in both.
 
 \* Scored on ranks within each fold, where v7_full scores 0.95105.
 
@@ -78,7 +78,18 @@ A clean held-out fold is not enough on its own:
 
 The two final submissions are `blend_v9_full` and `blend_v7_full`: the best CV with and without the zone, the step with a tail risk.
 
-TODO: private scores.
+## Final result
+
+The private leaderboard confirmed the CV-based choices:
+
+* **The submission that counted, `blend_v9_full`, is also my best private score** of all 11 submissions (0.94821).
+* **The merchant-risk zone held**: +0.00006 private (v9_full vs v7_full), in line with its +0.00005 to +0.00008 per fold in CV.
+* **Leaving out the second zone was right**: with it, `blend_v8_full` scores 0.94814, slightly below v7_full without any zone.
+* **The full-data refit held**: +0.0001 private for both v7 and v6.
+* **From v4 on, every step that raised CV also raised the private score.** Across the early blends (v1 to v3, 0.94751 to 0.94776), the order on the private board did not follow CV, but the differences were small.
+* **The public leaderboard was noisier than CV**: I moved up ~210 places when the private scores were revealed. All private scores are in [`reports/leaderboard.csv`](reports/leaderboard.csv).
+
+The gap to the top (0.95019, top 100 from 0.94954) is 0.0013 to 0.002.
 
 ## What did not work
 

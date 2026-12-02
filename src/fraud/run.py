@@ -131,6 +131,8 @@ EXPERIMENTS = {
     **{f"mlp_vc_s{s}": (models.realmlp, {**YK_MLP, "random_state": s}, False, VC) for s in (1, 2, 3)},
     "mlp_vc_k": (models.realmlp, YK_MLP, False, ["value_cats_k", "value_cat_te"]),  # + digit keys as categories
     "mlp_vc_e3": (models.realmlp, {**YK_MLP, "n_epochs": 3, "stop_epoch": 3}, False, VC),
+    # + the original rows (not run before the deadline)
+    "mlp_vc_o": (models.realmlp, YK_MLP, True, ["value_cats_o", "value_cat_te"]),
     "mlp_vc_note": (models.realmlp, YK_MLP, False, ["value_cats"]),  # values as categories only, no encodings
     # The value-category network's crosses, one-hot in the GLM and encoded for the trees.
     "glm_kx": (models.key_glm, {}, False, K_GLM + ["crosses", "cross_te"]),
@@ -166,6 +168,7 @@ def build_steps(names, X, X_test, X_orig, y_orig):
         "drop_keys": lambda: features.drop([k for k in features.KEYS if not k.endswith("__cent")]),
         "pair_te": lambda: features.te(features.pairs().columns),
         "value_cats": lambda: features.value_cats([X, X_test]),
+        "value_cats_o": lambda: features.value_cats([X, X_test, X_orig]),
         "value_cats_k": lambda: features.value_cats([X, X_test], digit_keys=True),
         "value_cat_te": lambda: features.te(features.VALUE_CAT_TE),
         "drop_pairs": lambda: features.drop(features.pairs().columns),
